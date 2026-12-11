@@ -145,7 +145,7 @@
 <div id="floaters"></div>
 <div id="banner"><h2></h2><p></p></div>
 <div id="hint" class="hidden">
-  <b>W/↑</b> Schub · <b>A/D</b> Drehen · <b>S</b> Bremsen · <b>Leertaste</b> Traktorstrahl · <b>Shift/E</b> Impuls · <b>P</b> Pause · <b>M</b> Ton
+  <b>W/↑</b> Schub · <b>A/D</b> Drehen · <b>S</b> Bremsen · <b>Leertaste</b> Traktorstrahl · <b>Shift/E</b> Impuls · <b>P</b> Pause · <b>Esc</b> Menü · <b>M</b> Ton
 </div>
 <div id="demoBadge" class="hidden"><b>DEMO · AUTOPILOT</b><div>Beliebige Taste oder Klick: zurück zum Menü</div></div>
 <div id="demoKeys" class="hidden">
@@ -949,7 +949,8 @@ const controlsHTML = `
     <span><kbd>S</kbd> <kbd>↓</kbd></span><span>Bremsdüsen</span>
     <span><kbd>Leertaste</kbd></span><span>Traktorstrahl (halten) – zieht Artefakte im Kegel vor dem Schiff heran</span>
     <span><kbd>Shift</kbd> <kbd>E</kbd></span><span>Gravitationsimpuls – stößt Asteroiden weg (25 Energie)</span>
-    <span><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pause</span>
+    <span><kbd>P</kbd></span><span>Pause</span>
+    <span><kbd>Esc</kbd></span><span>Spiel abbrechen, zurück zum Startmenü</span>
     <span><kbd>M</kbd></span><span>Ton an/aus</span>
   </div>`;
 
@@ -987,7 +988,8 @@ function showPause() {
     </div>
     <h3>Archiv</h3><div class="grid">${archiveHTML()}</div>
     <h3>Steuerung</h3>${controlsHTML}
-    <button>Weiter</button><div class="small"><kbd>P</kbd> oder <kbd>Esc</kbd></div>`);
+    <button data-act="resume">Weiter</button><button data-act="menu" class="secondary">Zum Startmenü</button>
+    <div class="small"><kbd>P</kbd> setzt fort · <kbd>Esc</kbd> bricht das Spiel ab</div>`);
 }
 
 function showGameOver(record) {
@@ -1002,13 +1004,15 @@ function showGameOver(record) {
       <div>Katalogisiert<b>${total}</b></div>
     </div>
     <h3>Deine Sammlung</h3><div class="grid">${archiveHTML()}</div>
-    <button>Neue Mission</button><div class="small"><kbd>Enter</kbd></div>`);
+    <button data-act="start">Neue Mission</button><button data-act="menu" class="secondary">Zum Startmenü</button>
+    <div class="small"><kbd>Enter</kbd> neue Mission · <kbd>Esc</kbd> Startmenü</div>`);
 }
 
 function overlayAction(act) {
   sfx.init();
   if (act === 'demo') startGame(true);
   else if (state === 'menu' || state === 'over') startGame();
+  else if (act === 'menu') returnToMenu();
   else if (state === 'paused') togglePause();
 }
 
@@ -1016,8 +1020,10 @@ function updateDemoKeys() {
   for (const el of $('demoKeys').children) el.classList.toggle('on', state === 'play' && !!lastInput[el.dataset.k]);
 }
 
-// Demo beenden und zurück ins Menü (Hintergrund-Szene wie beim Start)
-function stopDemo() {
+// Spiel oder Demo abbrechen und zurück ins Menü (Hintergrund-Szene wie beim Start)
+function returnToMenu() {
+  // Ein abgebrochenes Spiel zählt trotzdem für den Rekord (die Demo nicht)
+  if (!demo && G.score > G.best) { G.best = G.score; saveBest(G.score); }
   demo = false;
   state = 'menu';
   sfx.thrust(false); sfx.beam(false);
@@ -1669,21 +1675,22 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   menuIdle = 0;
   if (demo) {
-    if (!e.repeat && performance.now() - demoStartedAt > 400) stopDemo();
+    if (!e.repeat && performance.now() - demoStartedAt > 400) returnToMenu();
     return;
   }
   if (e.repeat) { keys[e.code] = true; return; }
   keys[e.code] = true;
   sfx.init();
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && (state === 'menu' || state === 'over')) startGame();
-  else if ((e.code === 'KeyP' || e.code === 'Escape') && (state === 'play' || state === 'paused')) togglePause();
+  else if (e.code === 'Escape' && state !== 'menu') returnToMenu();
+  else if (e.code === 'KeyP' && (state === 'play' || state === 'paused')) togglePause();
   else if (e.code === 'KeyM') { const m = sfx.toggleMute(); if (state === 'play') floater(m ? 'Ton aus' : 'Ton an', ship.x, ship.y + 3, '#8ea3c7'); }
   else if (['ShiftLeft', 'ShiftRight', 'KeyE'].includes(e.code)) pulseQueued = true;
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('pointerdown', () => {
   menuIdle = 0;
-  if (demo && performance.now() - demoStartedAt > 400) stopDemo();
+  if (demo && performance.now() - demoStartedAt > 400) returnToMenu();
 });
 addEventListener('mousemove', () => { menuIdle = 0; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (state === 'play') togglePause(); });
@@ -1699,7 +1706,7 @@ frame();
 
 // Debug-Zugriff nur mit ?debug in der URL
 if (new URLSearchParams(location.search).has('debug')) {
-  window.astro = { G, ship, get artifacts() { return artifacts; }, get asteroids() { return asteroids; }, get state() { return state; }, get demo() { return demo; }, startGame, stopDemo, spawnArtifact,
+  window.astro = { G, ship, get artifacts() { return artifacts; }, get asteroids() { return asteroids; }, get state() { return state; }, get demo() { return demo; }, startGame, returnToMenu, spawnArtifact,
     // Simuliert `seconds` Spielzeit ohne Rendering (für Tests bei ausgeblendetem Tab)
     sim(seconds) { let t = clock.elapsedTime; for (let i = 0; i < seconds * 60; i++) { t += 1 / 60; simulate(1 / 60, t); } },
   };
